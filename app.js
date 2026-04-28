@@ -1,59 +1,52 @@
-const controllers = [
-  {
-    // defs
-    id: "ctrl-led-1",
-    name: "LED 1",
-    endpoint: "http://helios2.in.dimsumlabs.com/rgb",
-    coords: {y: 0.1, x: 0.1, h: 0.02, w: 0.7},
-    // state
+function controllerInitState() {
+  return {
     currentState: { r: 512, g: 512, b: 512, w: 512 },
     last_update_time: 0, // ms
     locked: false,
     lock_button: null, // canvas coords
+  };
+}
+
+const controllers = [
+  {
+    id: "ctrl-led-1",
+    name: "LED 1",
+    //endpoint: "http://helios2.in.dimsumlabs.com/rgb",
+    endpoint: "/helios2/rgb",
+    coords: {y: 0.1, x: 0.1, h: 0.02, w: 0.7},
+    ...controllerInitState(),
   },
   {
     id: "ctrl-led-2",
     name: "LED 2",
-    endpoint: "http://helios3.in.dimsumlabs.com/rgb",
+    //endpoint: "http://helios3.in.dimsumlabs.com/rgb",
+    endpoint: "/helios3/rgb",
     coords: {y: 0.3, x: 0.1, h: 0.02, w: 0.7},
-
-    currentState: { r: 512, g: 512, b: 512, w: 512 },
-    last_update_time: 0,
-    locked: false,
-    lock_button: null, // canvas coords
+    ...controllerInitState(),
   },
   {
     id: "ctrl-led-3",
     name: "LED 3",
-    endpoint: "http://helios.in.dimsumlabs.com/rgb",
+    //endpoint: "http://helios.in.dimsumlabs.com/rgb",
+    endpoint: "/helios0/rgb",
     coords: {y: 0.5, x: 0.1, h: 0.02, w: 0.7},
-
-    currentState: { r: 512, g: 512, b: 512, w: 512 },
-    last_update_time: 0,
-    locked: false,
-    lock_button: null, // canvas coords
+    ...controllerInitState(),
   },
   {
     id: "ctrl-led-4",
     name: "LED 4",
-    endpoint: "http://helios4.in.dimsumlabs.com/rgb",
+    //endpoint: "http://helios4.in.dimsumlabs.com/rgb",
+    endpoint: "/helios4/rgb",
     coords: {y: 0.7, x: 0.1, h: 0.02, w: 0.7},
-
-    currentState: { r: 512, g: 512, b: 512, w: 512 },
-    last_update_time: 0,
-    locked: false,
-    lock_button: null, // canvas coords
+    ...controllerInitState(),
   },
   {
     id: "ctrl-led-5",
     name: "LED 5",
-    endpoint: "http://helios5.in.dimsumlabs.com/rgb",
+    //endpoint: "http://helios5.in.dimsumlabs.com/rgb",
+    endpoint: "/helios5/rgb",
     coords: {y: 0.9, x: 0.1, h: 0.02, w: 0.7},
-
-    currentState: { r: 512, g: 512, b: 512, w: 512 },
-    last_update_time: 0,
-    locked: false,
-    lock_button: null, // canvas coords
+    ...controllerInitState(),
   },
 ];
 
@@ -61,7 +54,9 @@ const FLOORPLAN_LOCK_SIZE = 0.07;
 
 const POLL_INTERVAL_MS = 7000;
 const RATE_LIMIT_MS = 250;
-let currentState = { r: 512, g: 512, b: 512, w: 512 };
+const POLL_RTT = 3000; // controller boards are slow
+let selectorState = { r: 512, g: 512, b: 512, w: 512 };
+let ignorePollBefore = 0; // timestamp ms, detect races
 
 const wCanvas = document.getElementById("wSliderCanvas");
 const wCtx = wCanvas.getContext("2d");
@@ -110,7 +105,7 @@ function drawWSlider() {
 
   // Draw indicator for current W value
   // Note: 0 = max brightness, 1023 = min brightness (inverted)
-  const normalizedW = 1 - currentState.w / 1023;
+  const normalizedW = 1 - selectorState.w / 1023;
   const indicatorX = padding + normalizedW * (width - 2 * padding);
   wCtx.strokeStyle = "#ff6b6b";
   wCtx.lineWidth = 3;
@@ -123,10 +118,10 @@ function drawWSlider() {
   wCtx.fillStyle = "#e0e0e0";
   wCtx.font = "14px 'Segoe UI', sans-serif";
   wCtx.textAlign = "center";
-  wCtx.fillText(`W: ${currentState.w}`, width / 2, height - 5);
+  wCtx.fillText(`W: ${selectorState.w}`, width / 2, height - 5);
 
   const rule1 = document.getElementById("rule1");
-  const cc = hex2(1 - currentState.w / 1023);
+  const cc = hex2(1 - selectorState.w / 1023);
   if (rule1 && hasClickedW) { const rgb = `#${cc}${cc}${cc}`; rule1.style.color = rgb; }
 }
 
@@ -179,7 +174,7 @@ function drawRgbGradient() {
   // Saturation is fixed at current value for now (could add a third dimension later)
   const imageData = rgbCtx.createImageData(width - 2 * padding, height - 2 * padding);
   const data = imageData.data;
-  const currentHsl = rgbToHsl(1 - currentState.r/1023, 1 - currentState.g/1023, 1 - currentState.b/1023);
+  const currentHsl = rgbToHsl(1 - selectorState.r/1023, 1 - selectorState.g/1023, 1 - selectorState.b/1023);
 
   for (let y = 0; y < imageData.height; y++) {
     for (let x = 0; x < imageData.width; x++) {
@@ -221,9 +216,9 @@ function drawRgbGradient() {
   rgbCtx.fillStyle = "#e0e0e0";
   rgbCtx.font = "12px 'Segoe UI', sans-serif";
   rgbCtx.textAlign = "left";
-  rgbCtx.fillText(`R: ${currentState.r}`, padding, height - 30);
-  rgbCtx.fillText(`G: ${currentState.g}`, padding, height - 15);
-  rgbCtx.fillText(`B: ${currentState.b}`, padding, height - 0);
+  rgbCtx.fillText(`R: ${selectorState.r}`, padding, height - 30);
+  rgbCtx.fillText(`G: ${selectorState.g}`, padding, height - 15);
+  rgbCtx.fillText(`B: ${selectorState.b}`, padding, height - 0);
 }
 
 function drawFloorplan() {
@@ -327,8 +322,8 @@ function handleWSliderClick(e) {
   const relativeX = (scaledX - padding) / sliderWidth;
   const clampedX = Math.max(0, Math.min(1, relativeX));
 
-  // Convert to controller value (0 = max, 1023 = min, so invert)
-  currentState.w = Math.round((1 - clampedX) * 1023);
+  // Convert to controller value (inverted scale, 0 = max, 1023 = min)
+  selectorState.w = Math.round((1 - clampedX) * 1023);
 
   hasClickedW = true;
 
@@ -354,10 +349,10 @@ function handleRgbGradientClick(e) {
   const clampedX = Math.max(0, Math.min(1, relativeX));
   const clampedY = Math.max(0, Math.min(1, relativeY));
 
-  // Convert to controller values (0 = max, 1023 = min, so invert)
+  // Convert to controller values (inverted scale, 0 = max, 1023 = min)
   const rgb = hslToRgb(clampedX, 1.0, 1 - clampedY);
-  currentState = {
-    ...currentState,
+  selectorState = {
+    ...selectorState,
     r: Math.round(1023 * (1 - rgb.r)),
     g: Math.round(1023 * (1 - rgb.g)),
     b: Math.round(1023 * (1 - rgb.b)),
@@ -373,53 +368,67 @@ function handleFloorplanClick(e) {
   const cx = e.clientX - rect.left;
   const cy = e.clientY - rect.top;
 
-  let isFirst = true;
-  let unlockedFirst = null;
   for (const controller of controllers) {
     if (controller.lock_button) {
       const {x, y, r} = controller.lock_button;
       if ((cx-x)*(cx-x) + (cy-y)*(cy-y) <= r*r) {
         controller.locked = !controller.locked;
-        if (!controller.locked && isFirst) {
-          unlockedFirst = controller;
-        }
         break;
       }
     }
-    if (!controller.locked) {
-      isFirst = false;
-    }
   }
 
-  if (unlockedFirst) {
-    currentState = {...unlockedFirst.currentState};
-    drawWSlider();
-    drawRgbGradient();
-  }
+  updateSelector();
+  drawWSlider();
+  drawRgbGradient();
   drawFloorplan();
 }
 
-async function refreshAllStates() {
-  // For now, just update from the first controller as a reference
-  // In a real scenario, you might want to show all controllers separately
-  try {
-    const response = await fetch(controllers[0].endpoint);
-    if (response.ok) {
-      const text = await response.text();
-      const lines = text.trim().split("\n");
-      if (lines.length >= 4) {
-        currentState.r = parseInt(lines[0], 10) || 512;
-        currentState.g = parseInt(lines[1], 10) || 512;
-        currentState.b = parseInt(lines[2], 10) || 512;
-        currentState.w = parseInt(lines[3], 10) || 512;
-        drawWSlider();
-        drawRgbGradient();
-        drawFloorplan();
-      }
+// update color selector to match first active controller
+function updateSelector() {
+  let foundUnlocked = false;
+  for (let i = 0; i < controllers.length; i++) {
+    // propagate first unlocked light to master
+    const controller = controllers[i];
+    if (!controller.locked && !foundUnlocked) {
+      selectorState = {...controller.currentState};
+      foundUnlocked = true;
     }
-  } catch (error) {
-    console.error("Failed to fetch state:", error);
   }
+}
+
+async function refreshAllStates() {
+  const parseIntOr = (s, v0) => {
+    const v = parseInt(s, 10);
+    return Number.isFinite(v) ? v : v0;
+  };
+
+  for (let i = 0; i < controllers.length; i++) {
+    try {
+      const controller = controllers[i];
+      const requestStart = Date.now();
+      const response = await fetch(controller.endpoint);
+      if (response.ok) {
+        const text = await response.text();
+        if (requestStart < ignorePollBefore) {
+          return;
+        }
+        const lines = text.trim().split("\n");
+        if (lines.length >= 4) {
+          controller.currentState.r = parseIntOr(lines[0], 512);
+          controller.currentState.g = parseIntOr(lines[1], 512);
+          controller.currentState.b = parseIntOr(lines[2], 512);
+          controller.currentState.w = parseIntOr(lines[3], 512);
+        }
+      }
+    } catch (error) {
+      console.error("Failed to fetch state:", error);
+    }
+  }
+  updateSelector();
+  drawWSlider();
+  drawRgbGradient();
+  drawFloorplan();
 }
 
 async function sendUpdateToAllControllers() {
@@ -445,11 +454,12 @@ async function sendUpdateToAllControllers() {
       //console.log(`Controller rate limited: ${controller.id}, timeLeft=${controller.last_update_time + RATE_LIMIT_MS - timeNow}`)
       return;
     }
-    controller.currentState = {...currentState};
+    controller.currentState = {...selectorState};
     controller.last_update_time = timeNow;
 
     // send the update
     try {
+      ignorePollBefore = Date.now() + POLL_RTT;
       const params = makeParams(controller);
       const response = await fetch(`${controller.endpoint}.lua?${params}`, {
         method: "POST",
@@ -457,7 +467,7 @@ async function sendUpdateToAllControllers() {
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
-      return await response.json();
+      return await response.text();
     } catch (error) {
       console.error(`Failed to update ${controller.name}:`, error);
       return null;
