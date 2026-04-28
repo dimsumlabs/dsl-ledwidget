@@ -1,35 +1,58 @@
 const controllers = [
   {
+    // defs
     id: "ctrl-led-1",
     name: "LED 1",
     endpoint: "http://helios2.in.dimsumlabs.com/rgb",
     coords: {y: 0.1, x: 0.1, h: 0.02, w: 0.7},
+    // state
+    currentState: { r: 512, g: 512, b: 512, w: 512 },
+    locked: false,
+    lock_button: null, // canvas coords
   },
   {
     id: "ctrl-led-2",
     name: "LED 2",
     endpoint: "http://helios3.in.dimsumlabs.com/rgb",
     coords: {y: 0.3, x: 0.1, h: 0.02, w: 0.7},
+
+    currentState: { r: 512, g: 512, b: 512, w: 512 },
+    locked: false,
+    lock_button: null, // canvas coords
   },
   {
     id: "ctrl-led-3",
     name: "LED 3",
     endpoint: "http://helios.in.dimsumlabs.com/rgb",
     coords: {y: 0.5, x: 0.1, h: 0.02, w: 0.7},
+
+    currentState: { r: 512, g: 512, b: 512, w: 512 },
+    locked: false,
+    lock_button: null, // canvas coords
   },
   {
     id: "ctrl-led-4",
     name: "LED 4",
     endpoint: "http://helios4.in.dimsumlabs.com/rgb",
     coords: {y: 0.7, x: 0.1, h: 0.02, w: 0.7},
+
+    currentState: { r: 512, g: 512, b: 512, w: 512 },
+    locked: false,
+    lock_button: null, // canvas coords
   },
   {
     id: "ctrl-led-5",
     name: "LED 5",
     endpoint: "http://helios5.in.dimsumlabs.com/rgb",
     coords: {y: 0.9, x: 0.1, h: 0.02, w: 0.7},
+
+    currentState: { r: 512, g: 512, b: 512, w: 512 },
+    locked: false,
+    lock_button: null, // canvas coords
   },
 ];
+
+const FLOORPLAN_LOCK_SIZE = 0.07;
 
 const POLL_INTERVAL_MS = 7000;
 let currentState = { r: 512, g: 512, b: 512, w: 512 };
@@ -188,16 +211,38 @@ function drawRgbGradient() {
 }
 
 function drawFloorplan() {
+  floorplanCtx.clearRect(0, 0, floorplanCanvas.width, floorplanCanvas.height);
+
   const hex2 = (c) => {
     const s = '00' + Math.floor(255 * c).toString(16);
     return s.substring(s.length-2);
   };
 
+  const canvasMinDim = Math.min(floorplanCanvas.width, floorplanCanvas.height);
+  const lockPix = Math.round(FLOORPLAN_LOCK_SIZE * canvasMinDim);
+  // lock will be drawn to the left of the coords box
+  const drawLock = (controller) => {
+    const { coords, locked } = controller;
+    const rx = Math.round(coords.x * floorplanCanvas.width - 0.75 * lockPix);
+    const ry = Math.round((coords.y + coords.h/2) * floorplanCanvas.height);
+    const startAngle = Math.PI;
+    const endAngle = Math.PI*2 - (locked ? 0 : 0.5);
+    floorplanCtx.strokeStyle = '#000000';
+    floorplanCtx.lineWidth = Math.ceil(lockPix * 0.08);
+    floorplanCtx.beginPath();
+    floorplanCtx.arc(rx, ry, lockPix*0.4, startAngle, endAngle);
+    floorplanCtx.stroke();
+    floorplanCtx.fillStyle = (locked ? '#666666' : '#006600');
+    floorplanCtx.fillRect(rx-lockPix/2, ry, lockPix, lockPix/2);
+    controller.lock_button = {x: rx, y: ry, r: lockPix / 2};
+    //console.log(`lock at (${rx},${ry}) x ${lockPix}`);
+  };
+
   for (const controller of controllers) {
-    const rhex = hex2(1 - currentState.r/1023);
-    const ghex = hex2(1 - currentState.g/1023);
-    const bhex = hex2(1 - currentState.b/1023);
-    const whex = hex2(1 - currentState.w/1023);
+    const rhex = hex2(1 - controller.currentState.r/1023);
+    const ghex = hex2(1 - controller.currentState.g/1023);
+    const bhex = hex2(1 - controller.currentState.b/1023);
+    const whex = hex2(1 - controller.currentState.w/1023);
 
     const x = controller.coords.x * floorplanCanvas.width;
     const y = controller.coords.y * floorplanCanvas.height;
@@ -212,6 +257,8 @@ function drawFloorplan() {
     floorplanCtx.fillStyle = `#${rhex}${ghex}${bhex}`;
     floorplanCtx.fillRect(x+w/2, y, w/2, h);
     //console.log(`draw controller ${x}, ${y}, ${w}, ${h}}} -> #${rhex}${ghex}${bhex} + #${whex}`)
+
+    drawLock(controller);
   }
 }
 
@@ -253,6 +300,11 @@ function setupEventListeners() {
   rgbCanvas.addEventListener("mouseleave", () => {
     isDraggingRgb = false;
   });
+
+  floorplanCanvas.addEventListener("click", (e) => {
+    handleFloorplanClick(e);
+  });
+
 }
 
 function handleWSliderClick(e) {
@@ -269,9 +321,9 @@ function handleWSliderClick(e) {
   // Convert to controller value (0 = max, 1023 = min, so invert)
   currentState.w = Math.round((1 - clampedX) * 1023);
 
+  sendUpdateToAllControllers();
   drawWSlider();
   drawFloorplan();
-  sendUpdateToAllControllers();
 }
 
 function handleRgbGradientClick(e) {
@@ -300,9 +352,40 @@ function handleRgbGradientClick(e) {
     b: Math.round(1023 * (1 - rgb.b)),
   }
 
+  sendUpdateToAllControllers();
   drawRgbGradient();
   drawFloorplan();
-  sendUpdateToAllControllers();
+}
+
+function handleFloorplanClick(e) {
+  const rect = floorplanCanvas.getBoundingClientRect();
+  const cx = e.clientX - rect.left;
+  const cy = e.clientY - rect.top;
+
+  let isFirst = true;
+  let unlockedFirst = null;
+  for (const controller of controllers) {
+    if (controller.lock_button) {
+      const {x, y, r} = controller.lock_button;
+      if ((cx-x)*(cx-x) + (cy-y)*(cy-y) <= r*r) {
+        controller.locked = !controller.locked;
+        if (!controller.locked && isFirst) {
+          unlockedFirst = controller;
+        }
+        break;
+      }
+    }
+    if (!controller.locked) {
+      isFirst = false;
+    }
+  }
+
+  if (unlockedFirst) {
+    currentState = {...unlockedFirst.currentState};
+    drawWSlider();
+    drawRgbGradient();
+  }
+  drawFloorplan();
 }
 
 async function refreshAllStates() {
@@ -329,16 +412,24 @@ async function refreshAllStates() {
 }
 
 async function sendUpdateToAllControllers() {
-  const params = new URLSearchParams({
-    r: String(currentState.r),
-    g: String(currentState.g),
-    b: String(currentState.b),
-    w: String(currentState.w),
-  });
+  const makeParams = (controller) => {
+    const { currentState } = controller;
+    return new URLSearchParams({
+      r: String(currentState.r),
+      g: String(currentState.g),
+      b: String(currentState.b),
+      w: String(currentState.w),
+    });
+  };
 
-  // Send update to all controllers
+  // Send update to all unlocked controllers
   const promises = controllers.map(async (controller) => {
+    if (controller.locked) {
+      return;
+    }
     try {
+      controller.currentState = {...currentState};
+      const params = makeParams(controller);
       const response = await fetch(`${controller.endpoint}.lua?${params}`, {
         method: "POST",
       });
