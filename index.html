@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DSL Lightboard</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont,
+          "Helvetica Neue", sans-serif;
+        background-color: #f5f5f5;
+      }
+
+      body {
+        margin: 0;
+        padding: 1.5rem;
+        background: radial-gradient(circle at top, #fdfdfd, #f0f0f0);
+        min-height: 100vh;
+      }
+
+      h1 {
+        margin-top: 0;
+        font-size: 1.8rem;
+      }
+
+      .layout {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1.5rem;
+        min-height: 600px;
+      }
+
+      .canvas-panel {
+        background: #1a1a1a;
+        border-radius: 1rem;
+        padding: 1.5rem;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+      }
+
+      .canvas-section {
+        background: #0f0f0f;
+        border-radius: 0.5rem;
+        padding: 1rem;
+      }
+
+      .canvas-section h3 {
+        margin: 0 0 0.75rem 0;
+        font-size: 0.95rem;
+        color: #e0e0e0;
+        font-weight: 500;
+      }
+
+      #wSliderCanvas {
+        width: 100%;
+        height: 200px;
+        display: block;
+        cursor: crosshair;
+      }
+
+      #rgbGradientCanvas {
+        width: 100%;
+        height: 300px;
+        display: block;
+        cursor: crosshair;
+      }
+
+      .floorplan-panel {
+        background: #f8f8f8;
+        border-radius: 1rem;
+        padding: 1.5rem;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #666;
+        font-style: italic;
+      }
+
+      @media (max-width: 960px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>DSL Lightboard</h1>
+    <p>
+      Monitor and adjust all LED controllers from one dashboard. Use the canvas
+      controls to set white channel (W) and RGB color values.
+    </p>
+    <div class="layout">
+      <section class="canvas-panel">
+        <div class="canvas-section">
+          <h3>White Channel (W)</h3>
+          <canvas id="wSliderCanvas" width="400" height="200"></canvas>
+        </div>
+        <div class="canvas-section">
+          <h3>RGB Color</h3>
+          <canvas id="rgbGradientCanvas" width="400" height="300"></canvas>
+        </div>
+      </section>
+      <section class="floorplan-panel">
+        <p>Floorplan with LED locations (coming soon)</p>
+      </section>
+    </div>
+
+    <script src="./app.js" type="module"></script>
+  </body>
+</html>
+
