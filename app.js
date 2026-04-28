@@ -3,26 +3,31 @@ const controllers = [
     id: "ctrl-led-1",
     name: "LED 1",
     endpoint: "http://helios2.in.dimsumlabs.com/rgb",
+    coords: {y: 0.1, x: 0.1, h: 0.02, w: 0.7},
   },
   {
     id: "ctrl-led-2",
     name: "LED 2",
     endpoint: "http://helios3.in.dimsumlabs.com/rgb",
+    coords: {y: 0.3, x: 0.1, h: 0.02, w: 0.7},
   },
   {
     id: "ctrl-led-3",
     name: "LED 3",
     endpoint: "http://helios.in.dimsumlabs.com/rgb",
+    coords: {y: 0.5, x: 0.1, h: 0.02, w: 0.7},
   },
   {
     id: "ctrl-led-4",
     name: "LED 4",
     endpoint: "http://helios4.in.dimsumlabs.com/rgb",
+    coords: {y: 0.7, x: 0.1, h: 0.02, w: 0.7},
   },
   {
     id: "ctrl-led-5",
     name: "LED 5",
     endpoint: "http://helios5.in.dimsumlabs.com/rgb",
+    coords: {y: 0.9, x: 0.1, h: 0.02, w: 0.7},
   },
 ];
 
@@ -33,6 +38,8 @@ const wCanvas = document.getElementById("wSliderCanvas");
 const wCtx = wCanvas.getContext("2d");
 const rgbCanvas = document.getElementById("rgbGradientCanvas");
 const rgbCtx = rgbCanvas.getContext("2d");
+const floorplanCanvas = document.getElementById("floorplanCanvas");
+const floorplanCtx = floorplanCanvas.getContext("2d");
 
 let isDraggingW = false;
 let isDraggingRgb = false;
@@ -40,6 +47,7 @@ let isDraggingRgb = false;
 function init() {
   drawWSlider();
   drawRgbGradient();
+  drawFloorplan();
   setupEventListeners();
   refreshAllStates();
   setInterval(refreshAllStates, POLL_INTERVAL_MS);
@@ -83,6 +91,42 @@ function drawWSlider() {
   wCtx.fillText(`W: ${currentState.w}`, width / 2, height - 5);
 }
 
+// Convert RGB <-> HSL
+// All components in range 0-1
+function rgbToHsl(r, g, b) {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  const s = Math.abs(d) < 1e-6 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  const h = Math.abs(d) < 1e-6 ? 0 : max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: h / 6, s, l };
+}
+
+function hslToRgb(h, s, l) {
+  const d = s * (1 - Math.abs(2 * l - 1));
+  const max = l + d/2;
+  const min = l - d/2;
+  if (h < 1 / 6) {
+    return { r: max, g: min + d * ((h * 6) % 1), b: min };
+  }
+  if (h < 1 / 3) {
+    return { r: min + d * (1 - (h * 6) % 1), g: max, b: min };
+  }
+  if (h < 1 / 2) {
+    return { r: min, g: max, b: min + d * ((h * 6) % 1) };
+  }
+  if (h < 2 / 3) {
+    return { r: min, g: min + d * (1 - (h * 6) % 1), b: max };
+  }
+  if (h < 5 / 6) {
+    return { r: min + d * ((h * 6) % 1), g: min, b: max };
+  }
+  if (h < 1) {
+    return { r: max, g: min, b: min + d * (1 - (h * 6) % 1) };
+  }
+}
+
 function drawRgbGradient() {
   const width = rgbCanvas.width;
   const height = rgbCanvas.height;
@@ -90,22 +134,24 @@ function drawRgbGradient() {
 
   rgbCtx.clearRect(0, 0, width, height);
 
-  // Draw RGB gradient rectangle
-  // Horizontal axis: Red (left=0, right=255)
-  // Vertical axis: Green (top=0, bottom=255)
-  // Blue is fixed at current value for now (could add a third dimension later)
+  // Draw HSL gradient rectangle
+  // Horizontal axis: Hue (left=0, right=1)
+  // Vertical axis: Lightness (top=1, bottom=0)
+  // Saturation is fixed at current value for now (could add a third dimension later)
   const imageData = rgbCtx.createImageData(width - 2 * padding, height - 2 * padding);
   const data = imageData.data;
-  const b = Math.round((1 - currentState.b / 1023) * 255);
+  const currentHsl = rgbToHsl(1 - currentState.r/1023, 1 - currentState.g/1023, 1 - currentState.b/1023);
 
   for (let y = 0; y < imageData.height; y++) {
     for (let x = 0; x < imageData.width; x++) {
-      const r = Math.round((x / imageData.width) * 255);
-      const g = Math.round((y / imageData.height) * 255);
+      const h = x / imageData.width;
+      const s = 1;
+      const l = 1 - y / imageData.height;
       const idx = (y * imageData.width + x) * 4;
-      data[idx] = r;
-      data[idx + 1] = g;
-      data[idx + 2] = b;
+      const { r, g, b } = hslToRgb(h, s, l);
+      data[idx] = Math.floor(r * 255);
+      data[idx + 1] = Math.floor(g * 255);
+      data[idx + 2] = Math.floor(b * 255);
       data[idx + 3] = 255;
     }
   }
@@ -117,11 +163,9 @@ function drawRgbGradient() {
   rgbCtx.lineWidth = 2;
   rgbCtx.strokeRect(padding, padding, width - 2 * padding, height - 2 * padding);
 
-  // Draw indicator for current R,G position
-  const normalizedR = (1 - currentState.r / 1023);
-  const normalizedG = (1 - currentState.g / 1023);
-  const indicatorX = padding + normalizedR * (width - 2 * padding);
-  const indicatorY = padding + normalizedG * (height - 2 * padding);
+  // Draw indicator for current H,S position
+  const indicatorX = padding + currentHsl.h * (width - 2 * padding);
+  const indicatorY = padding + (1 - currentHsl.l) * (height - 2 * padding);
 
   rgbCtx.strokeStyle = "#ffffff";
   rgbCtx.lineWidth = 2;
@@ -141,6 +185,34 @@ function drawRgbGradient() {
   rgbCtx.fillText(`R: ${currentState.r}`, padding, height - 30);
   rgbCtx.fillText(`G: ${currentState.g}`, padding, height - 15);
   rgbCtx.fillText(`B: ${currentState.b}`, padding, height - 0);
+}
+
+function drawFloorplan() {
+  const hex2 = (c) => {
+    const s = '00' + Math.floor(255 * c).toString(16);
+    return s.substring(s.length-2);
+  };
+
+  for (const controller of controllers) {
+    const rhex = hex2(1 - currentState.r/1023);
+    const ghex = hex2(1 - currentState.g/1023);
+    const bhex = hex2(1 - currentState.b/1023);
+    const whex = hex2(1 - currentState.w/1023);
+
+    const x = controller.coords.x * floorplanCanvas.width;
+    const y = controller.coords.y * floorplanCanvas.height;
+    const w = controller.coords.w * floorplanCanvas.width;
+    const h = controller.coords.h * floorplanCanvas.height;
+
+    floorplanCtx.strokeStyle = '#000000';
+    floorplanCtx.lineWidth = 2;
+    floorplanCtx.strokeRect(x, y, w, h);
+    floorplanCtx.fillStyle = `#${whex}${whex}${whex}`;
+    floorplanCtx.fillRect(x, y, w/2, h);
+    floorplanCtx.fillStyle = `#${rhex}${ghex}${bhex}`;
+    floorplanCtx.fillRect(x+w/2, y, w/2, h);
+    //console.log(`draw controller ${x}, ${y}, ${w}, ${h}}} -> #${rhex}${ghex}${bhex} + #${whex}`)
+  }
 }
 
 function setupEventListeners() {
@@ -198,7 +270,7 @@ function handleWSliderClick(e) {
   currentState.w = Math.round((1 - clampedX) * 1023);
 
   drawWSlider();
-  drawRgbGradient(); // Redraw RGB to update B indicator if needed
+  drawFloorplan();
   sendUpdateToAllControllers();
 }
 
@@ -220,10 +292,16 @@ function handleRgbGradientClick(e) {
   const clampedY = Math.max(0, Math.min(1, relativeY));
 
   // Convert to controller values (0 = max, 1023 = min, so invert)
-  currentState.r = Math.round((1 - clampedX) * 1023);
-  currentState.g = Math.round((1 - clampedY) * 1023);
+  const rgb = hslToRgb(clampedX, 1.0, 1 - clampedY);
+  currentState = {
+    ...currentState,
+    r: Math.round(1023 * (1 - rgb.r)),
+    g: Math.round(1023 * (1 - rgb.g)),
+    b: Math.round(1023 * (1 - rgb.b)),
+  }
 
   drawRgbGradient();
+  drawFloorplan();
   sendUpdateToAllControllers();
 }
 
@@ -242,6 +320,7 @@ async function refreshAllStates() {
         currentState.w = parseInt(lines[3], 10) || 512;
         drawWSlider();
         drawRgbGradient();
+        drawFloorplan();
       }
     }
   } catch (error) {
