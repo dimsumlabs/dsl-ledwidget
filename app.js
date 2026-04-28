@@ -7,6 +7,7 @@ const controllers = [
     coords: {y: 0.1, x: 0.1, h: 0.02, w: 0.7},
     // state
     currentState: { r: 512, g: 512, b: 512, w: 512 },
+    last_update_time: 0, // ms
     locked: false,
     lock_button: null, // canvas coords
   },
@@ -17,6 +18,7 @@ const controllers = [
     coords: {y: 0.3, x: 0.1, h: 0.02, w: 0.7},
 
     currentState: { r: 512, g: 512, b: 512, w: 512 },
+    last_update_time: 0,
     locked: false,
     lock_button: null, // canvas coords
   },
@@ -27,6 +29,7 @@ const controllers = [
     coords: {y: 0.5, x: 0.1, h: 0.02, w: 0.7},
 
     currentState: { r: 512, g: 512, b: 512, w: 512 },
+    last_update_time: 0,
     locked: false,
     lock_button: null, // canvas coords
   },
@@ -37,6 +40,7 @@ const controllers = [
     coords: {y: 0.7, x: 0.1, h: 0.02, w: 0.7},
 
     currentState: { r: 512, g: 512, b: 512, w: 512 },
+    last_update_time: 0,
     locked: false,
     lock_button: null, // canvas coords
   },
@@ -47,6 +51,7 @@ const controllers = [
     coords: {y: 0.9, x: 0.1, h: 0.02, w: 0.7},
 
     currentState: { r: 512, g: 512, b: 512, w: 512 },
+    last_update_time: 0,
     locked: false,
     lock_button: null, // canvas coords
   },
@@ -55,6 +60,7 @@ const controllers = [
 const FLOORPLAN_LOCK_SIZE = 0.07;
 
 const POLL_INTERVAL_MS = 7000;
+const RATE_LIMIT_MS = 250;
 let currentState = { r: 512, g: 512, b: 512, w: 512 };
 
 const wCanvas = document.getElementById("wSliderCanvas");
@@ -422,13 +428,23 @@ async function sendUpdateToAllControllers() {
     });
   };
 
+  const timeNow = new Date().getTime();
+
   // Send update to all unlocked controllers
   const promises = controllers.map(async (controller) => {
+    // update controller state (maybe move this logic out)
     if (controller.locked) {
       return;
     }
+    if (timeNow < controller.last_update_time + RATE_LIMIT_MS) {
+      //console.log(`Controller rate limited: ${controller.id}, timeLeft=${controller.last_update_time + RATE_LIMIT_MS - timeNow}`)
+      return;
+    }
+    controller.currentState = {...currentState};
+    controller.last_update_time = timeNow;
+
+    // send the update
     try {
-      controller.currentState = {...currentState};
       const params = makeParams(controller);
       const response = await fetch(`${controller.endpoint}.lua?${params}`, {
         method: "POST",
