@@ -72,6 +72,7 @@ const floorplanCtx = floorplanCanvas.getContext("2d");
 
 let isDraggingW = false;
 let isDraggingRgb = false;
+let hasClickedW = false;
 
 function init() {
   drawWSlider();
@@ -80,6 +81,11 @@ function init() {
   setupEventListeners();
   refreshAllStates();
   setInterval(refreshAllStates, POLL_INTERVAL_MS);
+}
+
+function hex2(c) {
+  const s = '00' + Math.floor(255 * Math.max(0, Math.min(1, c))).toString(16);
+  return s.substring(s.length-2);
 }
 
 function drawWSlider() {
@@ -118,6 +124,10 @@ function drawWSlider() {
   wCtx.font = "14px 'Segoe UI', sans-serif";
   wCtx.textAlign = "center";
   wCtx.fillText(`W: ${currentState.w}`, width / 2, height - 5);
+
+  const rule1 = document.getElementById("rule1");
+  const cc = hex2(1 - currentState.w / 1023);
+  if (rule1 && hasClickedW) { const rgb = `#${cc}${cc}${cc}`; rule1.style.color = rgb; }
 }
 
 // Convert RGB <-> HSL
@@ -219,11 +229,6 @@ function drawRgbGradient() {
 function drawFloorplan() {
   floorplanCtx.clearRect(0, 0, floorplanCanvas.width, floorplanCanvas.height);
 
-  const hex2 = (c) => {
-    const s = '00' + Math.floor(255 * c).toString(16);
-    return s.substring(s.length-2);
-  };
-
   const canvasMinDim = Math.min(floorplanCanvas.width, floorplanCanvas.height);
   const lockPix = Math.round(FLOORPLAN_LOCK_SIZE * canvasMinDim);
   // lock will be drawn to the left of the coords box
@@ -241,7 +246,6 @@ function drawFloorplan() {
     floorplanCtx.fillStyle = (locked ? '#666666' : '#006600');
     floorplanCtx.fillRect(rx-lockPix/2, ry, lockPix, lockPix/2);
     controller.lock_button = {x: rx, y: ry, r: lockPix / 2};
-    //console.log(`lock at (${rx},${ry}) x ${lockPix}`);
   };
 
   for (const controller of controllers) {
@@ -255,14 +259,13 @@ function drawFloorplan() {
     const w = controller.coords.w * floorplanCanvas.width;
     const h = controller.coords.h * floorplanCanvas.height;
 
-    floorplanCtx.strokeStyle = '#000000';
+    floorplanCtx.strokeStyle = '#cccccc';
     floorplanCtx.lineWidth = 2;
     floorplanCtx.strokeRect(x, y, w, h);
     floorplanCtx.fillStyle = `#${whex}${whex}${whex}`;
     floorplanCtx.fillRect(x, y, w/2, h);
     floorplanCtx.fillStyle = `#${rhex}${ghex}${bhex}`;
     floorplanCtx.fillRect(x+w/2, y, w/2, h);
-    //console.log(`draw controller ${x}, ${y}, ${w}, ${h}}} -> #${rhex}${ghex}${bhex} + #${whex}`)
 
     drawLock(controller);
   }
@@ -326,6 +329,8 @@ function handleWSliderClick(e) {
 
   // Convert to controller value (0 = max, 1023 = min, so invert)
   currentState.w = Math.round((1 - clampedX) * 1023);
+
+  hasClickedW = true;
 
   sendUpdateToAllControllers();
   drawWSlider();
