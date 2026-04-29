@@ -119,10 +119,6 @@ function drawWSlider() {
   wCtx.font = "14px 'Segoe UI', sans-serif";
   wCtx.textAlign = "center";
   wCtx.fillText(`W: ${selectorState.w}`, width / 2, height - 5);
-
-  const rule1 = document.getElementById("rule1");
-  const cc = hex2(1 - selectorState.w / 1023);
-  if (rule1 && hasClickedW) { const rgb = `#${cc}${cc}${cc}`; rule1.style.color = rgb; }
 }
 
 // Convert RGB <-> HSL
