@@ -55,4 +55,4 @@ def static_root(path):
 
 @webapp.route("/", methods=["GET"])
 def index():
-    return flask.redirect(flask.url_for('/index.html'))
+    return static_root("index.html")
